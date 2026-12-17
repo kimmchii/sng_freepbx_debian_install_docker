@@ -1,0 +1,47 @@
+# Runs the image built by docker/build.sh (FreePBX already installed).
+#
+# Host networking: SIP and the RTP range (UDP 10000-20000) need the host's real
+# addresses; Docker's NAT and port publishing break audio. This means the PBX binds
+# host ports (80/443 Apache, 5060-5061 SIP, 3306 MariaDB on localhost, ...), so the
+# host must not use them. fail2ban (and the FreePBX firewall module, if installed)
+# manages the HOST's iptables rules. Treat the host as dedicated to the PBX.
+services:
+  freepbx:
+    image: freepbx17:latest
+    container_name: freepbx
+    hostname: pbx.example.local
+    network_mode: host
+    # With host networking Docker copies the host's /etc/hosts, so the hostname
+    # would not resolve (`hostname -f` fails). Keep in sync with `hostname`.
+    extra_hosts:
+      - "pbx.example.local:127.0.1.1"
+    # systemd runs as PID 1 and needs a writable cgroup tree. On cgroup v2 Docker
+    # only allows that with the host cgroup namespace, which lets the container
+    # see and write the host's cgroup tree.
+    cgroup: host
+    tmpfs:
+      - /run
+      - /run/lock
+    cap_add:
+      - NET_ADMIN   # iptables / fail2ban
+    stop_signal: SIGRTMIN+3
+    stop_grace_period: 60s
+    restart: unless-stopped
+    # Named volumes start as a copy of the image's files, then keep their own data.
+    # Rebuilding the image does not change volumes that already exist.
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - asterisk-etc:/etc/asterisk
+      - asterisk-lib:/var/lib/asterisk
+      - asterisk-spool:/var/spool/asterisk
+      - asterisk-log:/var/log/asterisk
+      - mysql:/var/lib/mysql
+      - www:/var/www/html
+
+volumes:
+  asterisk-etc:
+  asterisk-lib:
+  asterisk-spool:
+  asterisk-log:
+  mysql:
+  www:

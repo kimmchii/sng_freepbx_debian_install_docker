@@ -1,0 +1,20 @@
+[Unit]
+Description=Install FreePBX 17 on first boot
+Wants=network-online.target
+After=network-online.target
+# Written by freepbx-firstboot after a successful install. While it is missing,
+# every boot retries the install.
+ConditionPathExists=!/var/lib/freepbx-installed
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=DEBIAN_FRONTEND=noninteractive
+PassEnvironment=ASTVERSION FREEPBX_INSTALL_ARGS FREEPBX_POWEROFF_AFTER_INSTALL
+ExecStart=/usr/local/sbin/freepbx-firstboot
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

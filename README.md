@@ -58,3 +58,49 @@ The script will install the necessary dependencies for FreePBX, followed by the 
 The installation duration may vary depending on your internet bandwidth and system capacity.
 
 You can find detailed installation logs at `/var/log/pbx/freepbx17-install.log`.
+
+### Running FreePBX in Docker
+
+This fork can build a Docker image with FreePBX 17 already installed. The container
+runs systemd as PID 1, as the installer expects a full Debian 12 system.
+
+Requirements: an amd64 Linux host with Docker and cgroup v2, internet access during
+the build, and about 15-30 minutes for the install.
+
+1) Build the image. This boots a temporary container, runs the installer in it, and
+   commits the result as `freepbx17:latest`:
+
+```bash
+./docker/build.sh
+```
+
+   Options, as environment variables:
+   - `FREEPBX_INSTALL_ARGS`: installer flags. Default `--opensourceonly` (no commercial
+     modules, no ionCube, no firewall module). Set it to `""` for the full install. Use
+     `--opensourceonly` for any image you publish.
+   - `ASTVERSION`: Asterisk major version (default `22`).
+   - `FQDN`: hostname used during the install (default `pbx.example.local`).
+   - `IMAGE`: name of the resulting image (default `freepbx17:latest`).
+
+   If the install fails, the container `freepbx17-build` is kept so you can read
+   `/var/log/pbx/freepbx17-install-*.log` in it.
+
+2) Set `hostname` and `extra_hosts` in `docker-compose.yml` to your PBX's name, then start it:
+
+```bash
+docker compose up -d
+```
+
+   The GUI is on port 80 of the host.
+
+Notes:
+- The container uses host networking, because SIP and RTP audio break behind Docker's
+  NAT. The PBX takes ports 80, 443, 5060-5061, UDP 10000-20000 and others on the host,
+  and fail2ban changes the host's iptables rules. Use a host dedicated to the PBX.
+- systemd needs `cgroup: host` and a writable `/sys/fs/cgroup`. This gives the container
+  write access to the host's cgroup tree.
+- Configuration, recordings, voicemail, the database and the web root are kept in named
+  volumes. Packages (Asterisk, PHP, ...) live in the image: an `apt upgrade` inside the
+  container is lost when the container is recreated, so rebuild the image instead.
+  Existing volumes are not updated by a rebuilt image.
+- DAHDI (`--dahdi`) is not supported, because it needs kernel modules.
