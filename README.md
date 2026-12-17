@@ -91,7 +91,8 @@ the build, and about 15-30 minutes for the install.
 docker compose up -d
 ```
 
-   The GUI is on port 80 of the host.
+   The GUI is on port 80 of the host. The first start of a new container takes a few
+   minutes longer: it gives the container its own keys and passwords (see below).
 
 Notes:
 - The container uses host networking, because SIP and RTP audio break behind Docker's
@@ -104,3 +105,10 @@ Notes:
   container is lost when the container is recreated, so rebuild the image instead.
   Existing volumes are not updated by a rebuilt image.
 - DAHDI (`--dahdi`) is not supported, because it needs kernel modules.
+- Keys and passwords: the image is a snapshot of one install, so the build deletes the
+  keys made for it (SSH host keys, Apache's certificate, FreePBX's CA, default
+  certificate and API key), and every new container makes its own and sets new random
+  database, AMI, ARI and PHP console passwords. FreePBX's keys are kept in the
+  `/etc/asterisk` volume; the passwords are set again when the container is recreated.
+  Volumes created from an image built before this change still hold that image's keys:
+  recreate them, or regenerate the certificates in the GUI (Certificate Management).

@@ -1,0 +1,21 @@
+[Unit]
+Description=Give this FreePBX container its own secrets and keys
+Requires=mariadb.service
+After=mariadb.service
+# Rotates the secrets while FreePBX is down; freepbx.service then starts with them.
+Before=freepbx.service
+# Only on an installed image, once per container.
+ConditionPathExists=/var/lib/freepbx-installed
+ConditionPathExists=!/var/lib/freepbx-instance-initialized
+
+[Service]
+Type=oneshot
+# Not RemainAfterExit: when the script ends, systemd stops what its temporary
+# 'fwconsole start' left behind (the pm2 daemon), so freepbx.service starts clean.
+ExecStart=/usr/local/sbin/freepbx-instance-init secrets
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

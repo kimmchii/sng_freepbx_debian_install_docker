@@ -14,9 +14,13 @@ INSTALLER=/usr/local/sbin/sng_freepbx_debian_install.sh
 
 poweroff_if_requested() {
 	if [ "${FREEPBX_POWEROFF_AFTER_INSTALL:-0}" = 1 ]; then
-		# Leave machine-id empty so each container made from the committed image
-		# gets its own.
-		: > /etc/machine-id
+		# The container is about to be committed as an image: remove the keys that
+		# belong to this one machine. If this fails, no marker is left behind, so
+		# docker/build.sh does not commit.
+		if [ -f "$MARKER" ] && ! /usr/local/sbin/freepbx-image-clean; then
+			echo "freepbx-firstboot: removing per-machine keys failed; not marking as installed"
+			rm -f "$MARKER"
+		fi
 		systemctl --no-block poweroff
 	fi
 }

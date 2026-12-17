@@ -1,0 +1,12 @@
+[Unit]
+Description=Generate missing SSH host keys and snakeoil certificate
+# The image ships without them (see freepbx-image-clean), so each container makes its own.
+Before=ssh.service apache2.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/freepbx-instance-init host-keys
+
+[Install]
+WantedBy=multi-user.target
