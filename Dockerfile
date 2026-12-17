@@ -22,14 +22,18 @@ COPY sng_freepbx_debian_install.sh /usr/local/sbin/sng_freepbx_debian_install.sh
 COPY docker/freepbx-firstboot.sh /usr/local/sbin/freepbx-firstboot
 COPY docker/freepbx-image-clean.sh /usr/local/sbin/freepbx-image-clean
 COPY docker/freepbx-instance-init.sh /usr/local/sbin/freepbx-instance-init
+COPY docker/freepbx-container-config.sh /usr/local/sbin/freepbx-container-config
 COPY docker/freepbx-firstboot.service docker/freepbx-host-keys.service \
-     docker/freepbx-instance-init.service /etc/systemd/system/
+     docker/freepbx-instance-init.service docker/freepbx-container-config.service \
+     /etc/systemd/system/
 # Overrides for sandboxing options that fail in a container; they take effect when
 # the installer installs these packages.
 COPY docker/systemd/ /etc/systemd/system/
 RUN chmod 755 /usr/local/sbin/sng_freepbx_debian_install.sh /usr/local/sbin/freepbx-firstboot \
         /usr/local/sbin/freepbx-image-clean /usr/local/sbin/freepbx-instance-init \
- && systemctl enable freepbx-firstboot.service freepbx-host-keys.service freepbx-instance-init.service
+        /usr/local/sbin/freepbx-container-config \
+ && systemctl enable freepbx-firstboot.service freepbx-host-keys.service freepbx-instance-init.service \
+        freepbx-container-config.service
 
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

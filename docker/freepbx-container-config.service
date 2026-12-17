@@ -1,0 +1,17 @@
+[Unit]
+Description=Apply the container's network and ARI settings (from .env) to FreePBX
+# fwconsole reload and ARI password hashing need a running Asterisk.
+After=freepbx.service freepbx-instance-init.service
+ConditionPathExists=/var/lib/freepbx-installed
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+PassEnvironment=PBX_EXTERNAL_IP PBX_LOCAL_NETS RTP_START RTP_END
+PassEnvironment=ARI_ENABLED ARI_USERNAME ARI_PASSWORD ARI_READ_ONLY
+ExecStart=/usr/local/sbin/freepbx-container-config
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

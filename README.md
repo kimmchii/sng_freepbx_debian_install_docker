@@ -85,19 +85,35 @@ the build, and about 15-30 minutes for the install.
    If the install fails, the container `freepbx17-build` is kept so you can read
    `/var/log/pbx/freepbx17-install-*.log` in it.
 
-2) Set `hostname` and `extra_hosts` in `docker-compose.yml` to your PBX's name, then start it:
+2) Create `.env` from `.env.example` and set `PBX_EXTERNAL_IP` to the host's IP as
+   phones reach it (its LAN IP, or its public IP for phones on the internet). Then start it:
 
 ```bash
+cp .env.example .env    # then edit .env
 docker compose up -d
 ```
 
    The GUI is on port 80 of the host. The first start of a new container takes a few
    minutes longer: it gives the container its own keys and passwords (see below).
+   Create the admin account right away: until then, anyone who reaches port 80 can.
 
 Notes:
-- The container uses host networking, because SIP and RTP audio break behind Docker's
-  NAT. The PBX takes ports 80, 443, 5060-5061, UDP 10000-20000 and others on the host,
-  and fail2ban changes the host's iptables rules. Use a host dedicated to the PBX.
+- Networking: the container is on Docker's bridge network and publishes ports 80, 443,
+  5060/udp (SIP), 8001 and 8003 (UCP), 8088 (ARI, on 127.0.0.1 only) and the RTP range (default UDP 10000-10199,
+  about 100 simultaneous calls). Asterisk is behind Docker's NAT, so on every boot the
+  container sets FreePBX's External Address to `PBX_EXTERNAL_IP`, its Local Networks to
+  the container's subnet (plus `PBX_LOCAL_NETS`) and its RTP range to `RTP_START`-
+  `RTP_END`. Change these in `.env`, not in the GUI: the GUI values are replaced on boot
+  (the same goes for the ARI settings below).
+  A larger RTP range is possible, but Docker sets up each published port separately.
+- ARI (Asterisk REST Interface) is on by default and published on the host's
+  127.0.0.1:8088, so only programs on the host can reach it. Set `ARI_USERNAME` and
+  `ARI_PASSWORD` in `.env` and the container creates that user (and updates its password
+  when you change it), then for example:
+  `curl -u user:password http://localhost:8088/ari/asterisk/info`.
+  To reach ARI from another machine set `ARI_PUBLISH_ADDR` to the host's LAN IP and
+  firewall the port; ARI controls calls, so never expose it to the internet.
+- AMI (5038) listens on the container's localhost and is not published.
 - systemd needs `cgroup: host` and a writable `/sys/fs/cgroup`. This gives the container
   write access to the host's cgroup tree.
 - Configuration, recordings, voicemail, the database and the web root are kept in named

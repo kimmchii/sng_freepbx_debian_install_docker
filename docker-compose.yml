@@ -1,20 +1,46 @@
 # Runs the image built by docker/build.sh (FreePBX already installed).
 #
-# Host networking: SIP and the RTP range (UDP 10000-20000) need the host's real
-# addresses; Docker's NAT and port publishing break audio. This means the PBX binds
-# host ports (80/443 Apache, 5060-5061 SIP, 3306 MariaDB on localhost, ...), so the
-# host must not use them. fail2ban (and the FreePBX firewall module, if installed)
-# manages the HOST's iptables rules. Treat the host as dedicated to the PBX.
+# Bridge networking: the container has its own network, and only the ports below are
+# published on the host. fail2ban and iptables inside it only affect the container.
+# Because Asterisk sits behind Docker's NAT, it has to advertise the host's address:
+# set PBX_EXTERNAL_IP (in .env, see .env.example). On every boot the container applies
+# it, the local networks, the RTP range and the ARI settings to FreePBX.
 services:
   freepbx:
     image: freepbx17:latest
     container_name: freepbx
     hostname: pbx.example.local
-    network_mode: host
-    # With host networking Docker copies the host's /etc/hosts, so the hostname
-    # would not resolve (`hostname -f` fails). Keep in sync with `hostname`.
-    extra_hosts:
-      - "pbx.example.local:127.0.1.1"
+    ports:
+      - "80:80"           # web GUI
+      - "443:443"         # web GUI (HTTPS)
+      - "5060:5060/udp"   # SIP
+      - "8001:8001"       # UCP (user portal) websocket
+      - "8003:8003"       # UCP websocket (TLS)
+      # ARI (Asterisk REST Interface). Published on the host's 127.0.0.1 by default, so
+      # only programs on this host can use it. ARI gives full control of calls: if you
+      # set ARI_PUBLISH_ADDR to a LAN address, restrict it with a firewall, and never
+      # expose it to the internet.
+      - "${ARI_PUBLISH_ADDR:-127.0.0.1}:8088:8088"
+      # RTP (call audio): 2 ports per call. Docker publishes ports one by one, so keep
+      # the range small. Must match RTP_START/RTP_END below.
+      - "${RTP_START:-10000}-${RTP_END:-10199}:${RTP_START:-10000}-${RTP_END:-10199}/udp"
+    environment:
+      # The host's IP as phones and trunks reach it (its LAN IP, or its public IP for
+      # phones on the internet). Required: without it calls have no audio.
+      PBX_EXTERNAL_IP: ${PBX_EXTERNAL_IP:?set PBX_EXTERNAL_IP in .env to this host's IP}
+      # Other networks Asterisk should treat as local (comma-separated CIDRs). Asterisk
+      # gives them its container address (172.x), so only list networks that can route
+      # to the container directly. Usually empty: LAN and VPN phones are outside.
+      PBX_LOCAL_NETS: ${PBX_LOCAL_NETS:-}
+      RTP_START: ${RTP_START:-10000}
+      RTP_END: ${RTP_END:-10199}
+      # ARI is on by default. Set ARI_USERNAME and ARI_PASSWORD (in .env) to have the
+      # container create that ARI user; ARI_READ_ONLY=yes for a user that cannot
+      # control calls.
+      ARI_ENABLED: ${ARI_ENABLED:-yes}
+      ARI_USERNAME: ${ARI_USERNAME:-}
+      ARI_PASSWORD: ${ARI_PASSWORD:-}
+      ARI_READ_ONLY: ${ARI_READ_ONLY:-no}
     # systemd runs as PID 1 and needs a writable cgroup tree. On cgroup v2 Docker
     # only allows that with the host cgroup namespace, which lets the container
     # see and write the host's cgroup tree.
@@ -23,7 +49,7 @@ services:
       - /run
       - /run/lock
     cap_add:
-      - NET_ADMIN   # iptables / fail2ban
+      - NET_ADMIN   # iptables / fail2ban, inside the container's network only
     stop_signal: SIGRTMIN+3
     stop_grace_period: 60s
     restart: unless-stopped
