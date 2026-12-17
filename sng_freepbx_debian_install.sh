@@ -639,6 +639,26 @@ refresh_signatures() {
   fwconsole ma refreshsignatures >> "$log"
 }
 
+# Removes every commercial module, and the firewall module, which depends on the
+# commercial sysadmin module. 'fwconsole ma -f remove' leaves the module's files in
+# place, and some modules (e.g. oracle_connector) fail their uninstall script. Any
+# ionCube-encoded file left in the modules directory breaks every fwconsole command
+# once the ionCube loader is purged, so the files and the database row are deleted too.
+remove_commercial_modules() {
+  local modules_dir="/var/www/html/admin/modules"
+  local m
+  for m in $(fwconsole ma list | awk '/Commercial/ {print $2}') firewall; do
+    if [[ ! "$m" =~ ^[A-Za-z0-9_]+$ ]]; then
+      message "Skipping unexpected module name '$m'"
+      continue
+    fi
+    log "Removing module $m"
+    fwconsole ma -f remove "$m" >> "$log" || message "Uninstall script of module $m failed; deleting its files"
+    rm -rf "${modules_dir:?}/$m" "${modules_dir:?}/_cache/$m-"*
+    mysql asterisk -e "DELETE FROM modules WHERE modulename='$m'" >> "$log" || true
+  done
+}
+
 check_services() {
     services=("fail2ban" "iptables")
     for service in "${services[@]}"; do
@@ -675,8 +695,8 @@ check_php_version() {
     if [[ "$php_module_version" == "php8.2" ]]; then
        log "The PHP module version $php_module_version is compatible with FreePBX. Proceeding with the script."
     else
-       log "The installed PHP module version $php_module_version is not compatible with FreePBX. Please install PHP version '8.2'."
-       exit 1
+       # Report only: this runs during post-install validation, after the install has succeeded.
+       message "The installed PHP module version $php_module_version is not compatible with FreePBX. Please install PHP version '8.2'."
     fi
 }
 
@@ -1287,14 +1307,6 @@ else
     export npm_config_registry="$NPM_MIRROR"
   fi
 
-  # Check if only opensource required then remove the commercial modules
-  if [ "$opensourceonly" ]; then
-    setCurrentStep "Removing commercial modules"
-    fwconsole ma list | awk '/Commercial/ {print $2}' | xargs -t -I {} fwconsole ma -f remove {} >> "$log"
-    # Remove firewall module also because it depends on commercial sysadmin module
-    fwconsole ma -f remove firewall >> "$log" || true
-  fi
-
   if [ "$dahdi" ]; then
     fwconsole ma downloadinstall dahdiconfig >> "$log"
     echo 'export PERL5LIB=$PERL5LIB:/etc/wanpipe/wancfg_zaptel' | sudo tee -a /root/.bashrc
@@ -1305,6 +1317,13 @@ else
 
   setCurrentStep "Upgrading FreePBX 17 modules"
   fwconsole ma upgradeall >> "$log"
+
+  # Check if only opensource required then remove the commercial modules.
+  # This must run after 'ma installlocal', which would reinstall them from their directories.
+  if [ "$opensourceonly" ]; then
+    setCurrentStep "Removing commercial modules"
+    remove_commercial_modules
+  fi
 
   setCurrentStep "Reloading and restarting FreePBX 17"
   fwconsole reload >> "$log"
@@ -1384,10 +1403,9 @@ setCurrentStep "Refreshing modules signatures."
 count=1
 if [ ! "$nofpbx" ]; then
   while [ $count -eq 1 ]; do
-    set +e
-    refresh_signatures
-    exit_status=$?
-    set -e
+    # '||' keeps the ERR trap from firing, so the background-retry branch below can run.
+    exit_status=0
+    refresh_signatures || exit_status=$?
     if [ $exit_status -eq 0 ]; then
       break
     else
@@ -1406,7 +1424,9 @@ setCurrentStep "FreePBX 17 Installation finished successfully."
 ############ POST INSTALL VALIDATION ############################################
 # Commands for post-installation validation
 # Disable automatic script termination upon encountering non-zero exit code to prevent premature termination.
+# 'set +e' alone is not enough: the ERR trap still fires on failing top-level commands.
 set +e
+trap - ERR
 setCurrentStep "Post-installation validation"
 
 check_services
@@ -1425,5 +1445,6 @@ message "Finished FreePBX 17 installation process for $host $kernel"
 message "Join us on the FreePBX Community Forum: https://community.freepbx.org/ ";
 
 if [ ! "$nofpbx" ] ; then
-  fwconsole motd
+  # Informational only; its exit code must not become the script's exit code.
+  fwconsole motd || true
 fi
