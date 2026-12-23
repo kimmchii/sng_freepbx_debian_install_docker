@@ -8,19 +8,25 @@
 services:
   freepbx:
     image: freepbx17:latest
-    container_name: freepbx
-    hostname: pbx.example.local
+    # Both must be unique per host, to run more than one PBX on it (see .env.example).
+    container_name: ${PBX_CONTAINER_NAME:-freepbx}
+    hostname: ${PBX_HOSTNAME:-pbx.example.local}
+    # Host ports, set in .env. A second PBX on the same host needs its own value for
+    # every one of them, and its own RTP range.
     ports:
-      - "80:80"           # web GUI
-      - "443:443"         # web GUI (HTTPS)
-      - "5060:5060/udp"   # SIP
-      - "8001:8001"       # UCP (user portal) websocket
-      - "8003:8003"       # UCP websocket (TLS)
+      - "${HTTP_PORT:-80}:80"     # web GUI
+      - "${HTTPS_PORT:-443}:443"  # web GUI (HTTPS)
+      # SIP and UCP listen inside the container on the same port as on the host
+      # (the container sets this on boot): Asterisk writes its port into SIP messages,
+      # and UCP tells browsers which port to connect to.
+      - "${SIP_PORT:-5060}:${SIP_PORT:-5060}/udp"            # SIP
+      - "${UCP_PORT:-8001}:${UCP_PORT:-8001}"                # UCP (user portal) websocket
+      - "${UCP_TLS_PORT:-8003}:${UCP_TLS_PORT:-8003}"        # UCP websocket (TLS)
       # ARI (Asterisk REST Interface). Published on the host's 127.0.0.1 by default, so
       # only programs on this host can use it. ARI gives full control of calls: if you
       # set ARI_PUBLISH_ADDR to a LAN address, restrict it with a firewall, and never
       # expose it to the internet.
-      - "${ARI_PUBLISH_ADDR:-127.0.0.1}:8088:8088"
+      - "${ARI_PUBLISH_ADDR:-127.0.0.1}:${ARI_PORT:-8088}:8088"
       # RTP (call audio): 2 ports per call. Docker publishes ports one by one, so keep
       # the range small. Must match RTP_START/RTP_END below.
       - "${RTP_START:-10000}-${RTP_END:-10199}:${RTP_START:-10000}-${RTP_END:-10199}/udp"
@@ -34,6 +40,9 @@ services:
       PBX_LOCAL_NETS: ${PBX_LOCAL_NETS:-}
       RTP_START: ${RTP_START:-10000}
       RTP_END: ${RTP_END:-10199}
+      SIP_PORT: ${SIP_PORT:-5060}
+      UCP_PORT: ${UCP_PORT:-8001}
+      UCP_TLS_PORT: ${UCP_TLS_PORT:-8003}
       # ARI is on by default. Set ARI_USERNAME and ARI_PASSWORD (in .env) to have the
       # container create that ARI user; ARI_READ_ONLY=yes for a user that cannot
       # control calls.

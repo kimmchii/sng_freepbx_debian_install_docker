@@ -9,6 +9,7 @@ Type=oneshot
 RemainAfterExit=yes
 PassEnvironment=PBX_EXTERNAL_IP PBX_LOCAL_NETS RTP_START RTP_END
 PassEnvironment=ARI_ENABLED ARI_USERNAME ARI_PASSWORD ARI_READ_ONLY
+PassEnvironment=SIP_PORT UCP_PORT UCP_TLS_PORT
 ExecStart=/usr/local/sbin/freepbx-container-config
 StandardOutput=journal+console
 StandardError=journal+console

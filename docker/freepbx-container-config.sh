@@ -10,6 +10,13 @@
 #                    subnet is always added (FreePBX "Local Networks")
 #   RTP_START        first RTP port; must match the range docker-compose.yml publishes
 #   RTP_END          last RTP port
+#   SIP_PORT         UDP port PJSIP listens on. The compose file publishes the same port
+#                    number on the host, because Asterisk puts its own port in SIP headers.
+#
+# UCP (user portal) websocket server. Its ports are given to browsers, so here too the
+# container listens on the port the host publishes.
+#   UCP_PORT         websocket port (FreePBX NODEJSBINDPORT, default 8001)
+#   UCP_TLS_PORT     websocket port with TLS (NODEJSHTTPSBINDPORT, default 8003)
 #
 # ARI (Asterisk REST Interface, on Asterisk's HTTP server, port 8088).
 #   ARI_ENABLED      yes (default) / no. "yes" also makes the HTTP server listen on all
@@ -50,6 +57,11 @@ if [ -n "${RTP_START:-}${RTP_END:-}" ]; then
 		fail "RTP_START/RTP_END must both be set, 1024-65535, start < end"
 	fi
 fi
+for var in SIP_PORT UCP_PORT UCP_TLS_PORT; do
+	if [ -n "${!var:-}" ] && ! valid_port "${!var}"; then
+		fail "$var must be a port number, 1024-65535"
+	fi
+done
 ari_enabled=$(yes_no "${ARI_ENABLED:-yes}") || fail "ARI_ENABLED must be yes or no"
 ari_read_only=$(yes_no "${ARI_READ_ONLY:-no}") || fail "ARI_READ_ONLY must be yes or no"
 if [ -n "${ARI_USERNAME:-}${ARI_PASSWORD:-}" ]; then
@@ -86,6 +98,8 @@ changes=$(PBX_NETS_JSON="$nets_json" ARI_ENABLED_BOOL="$ari_enabled" ARI_READ_ON
 	$sip = ["localnets" => json_decode(env("PBX_NETS_JSON"), true)];
 	if (env("PBX_EXTERNAL_IP") !== null) { $sip["externip"] = env("PBX_EXTERNAL_IP"); }
 	if (env("RTP_START") !== null) { $sip["rtpstart"] = env("RTP_START"); $sip["rtpend"] = env("RTP_END"); }
+	// The PJSIP UDP transport bound on all addresses (FreePBX "SIP Settings", pjsip tab).
+	if (env("SIP_PORT") !== null) { $sip["udpport-0.0.0.0"] = env("SIP_PORT"); }
 	foreach ($sip as $key => $value) {
 		if ($ss->getConfig($key) != $value) {
 			$ss->setConfig($key, $value);
@@ -97,6 +111,8 @@ changes=$(PBX_NETS_JSON="$nets_json" ARI_ENABLED_BOOL="$ari_enabled" ARI_READ_ON
 	$cfg = \FreePBX::Config();
 	$want = ["ENABLE_ARI" => (bool)env("ARI_ENABLED_BOOL")];
 	if ($want["ENABLE_ARI"]) { $want["HTTPENABLED"] = true; $want["HTTPBINDADDRESS"] = "0.0.0.0"; }
+	if (env("UCP_PORT") !== null) { $want["NODEJSBINDPORT"] = env("UCP_PORT"); }
+	if (env("UCP_TLS_PORT") !== null) { $want["NODEJSHTTPSBINDPORT"] = env("UCP_TLS_PORT"); }
 	foreach ($want as $key => $value) {
 		if ($cfg->get($key) != $value) {
 			$cfg->update($key, $value);
@@ -129,7 +145,21 @@ changes=$(PBX_NETS_JSON="$nets_json" ARI_ENABLED_BOOL="$ari_enabled" ARI_READ_ON
 
 if [ -n "$changes" ]; then
 	fwconsole reload
+	# The UCP server reads its ports only when it starts.
+	if grep -q "^setting NODEJS" <<< "$changes"; then
+		fwconsole pm2 --restart=ucp
+	fi
 	echo "freepbx-container-config: changed: $(tr '\n' ',' <<< "$changes" | sed 's/,$//')"
 else
 	echo "freepbx-container-config: settings already up to date"
+fi
+
+# Asterisk changes a transport's port only when it starts, not on a reload: compare
+# the port it listens on with the wanted one.
+if [ -n "${SIP_PORT:-}" ]; then
+	bound=$(asterisk -rx "pjsip show transport 0.0.0.0-udp" | awk '$1 == "bind" {print $3}')
+	if [ "$bound" != "0.0.0.0:$SIP_PORT" ]; then
+		echo "freepbx-container-config: SIP is on '$bound', restarting Asterisk to use port $SIP_PORT"
+		fwconsole restart
+	fi
 fi

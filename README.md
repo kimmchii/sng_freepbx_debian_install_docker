@@ -99,8 +99,12 @@ docker compose up -d
 
 Notes:
 - Networking: the container is on Docker's bridge network and publishes ports 80, 443,
-  5060/udp (SIP), 8001 and 8003 (UCP), 8088 (ARI, on 127.0.0.1 only) and the RTP range (default UDP 10000-10199,
-  about 100 simultaneous calls). Asterisk is behind Docker's NAT, so on every boot the
+  5060/udp (SIP), 8001 and 8003 (UCP), 8088 (ARI, on 127.0.0.1 only) and the RTP range
+  (default UDP 10000-10199, about 100 simultaneous calls). Each host port is set in
+  `.env` (`HTTP_PORT`, `HTTPS_PORT`, `SIP_PORT`, `UCP_PORT`, `UCP_TLS_PORT`, `ARI_PORT`).
+  SIP and UCP then also listen on that port inside the container, because Asterisk puts
+  its port in SIP messages and UCP gives its port to browsers: point phones and trunks
+  at `SIP_PORT`. A new `SIP_PORT` restarts Asterisk on the next boot. Asterisk is behind Docker's NAT, so on every boot the
   container sets FreePBX's External Address to `PBX_EXTERNAL_IP`, its Local Networks to
   the container's subnet (plus `PBX_LOCAL_NETS`) and its RTP range to `RTP_START`-
   `RTP_END`. Change these in `.env`, not in the GUI: the GUI values are replaced on boot
@@ -113,6 +117,11 @@ Notes:
   `curl -u user:password http://localhost:8088/ari/asterisk/info`.
   To reach ARI from another machine set `ARI_PUBLISH_ADDR` to the host's LAN IP and
   firewall the port; ARI controls calls, so never expose it to the internet.
+- More than one PBX on a host: give each one its own folder with a copy of
+  `docker-compose.yml` and its own `.env` (the folder name keeps their volumes
+  apart), or use one folder and an env file and project name per PBX:
+  `docker compose -p pbx2 --env-file pbx2.env up -d`. Each needs its own
+  `PBX_CONTAINER_NAME`, every port above and an RTP range that does not overlap.
 - AMI (5038) listens on the container's localhost and is not published.
 - Resources: the container is limited to 2 CPU cores and 4 GB of RAM with no swap
   (`PBX_CPUS`, `PBX_MEMORY` in `.env`). The limit covers everything in it: Asterisk,
