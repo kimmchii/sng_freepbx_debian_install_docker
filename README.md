@@ -114,6 +114,10 @@ Notes:
   To reach ARI from another machine set `ARI_PUBLISH_ADDR` to the host's LAN IP and
   firewall the port; ARI controls calls, so never expose it to the internet.
 - AMI (5038) listens on the container's localhost and is not published.
+- Resources: the container is limited to 2 CPU cores and 4 GB of RAM with no swap
+  (`PBX_CPUS`, `PBX_MEMORY` in `.env`). The limit covers everything in it: Asterisk,
+  MariaDB, Apache and the rest. An idle system uses about 0.8 GB. If the container
+  reaches the memory limit, the kernel kills a process in it, usually the largest one.
 - systemd needs `cgroup: host` and a writable `/sys/fs/cgroup`. This gives the container
   write access to the host's cgroup tree.
 - Configuration, recordings, voicemail, the database and the web root are kept in named

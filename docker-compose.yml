@@ -50,6 +50,12 @@ services:
       - /run/lock
     cap_add:
       - NET_ADMIN   # iptables / fail2ban, inside the container's network only
+    # Resource limits for the whole container (Asterisk, MariaDB, Apache, ...).
+    # memswap_limit equal to mem_limit means no swap on top of the RAM limit. If the
+    # limit is hit, the kernel kills a process inside the container.
+    cpus: ${PBX_CPUS:-2}
+    mem_limit: ${PBX_MEMORY:-4g}
+    memswap_limit: ${PBX_MEMORY:-4g}
     stop_signal: SIGRTMIN+3
     stop_grace_period: 60s
     restart: unless-stopped
