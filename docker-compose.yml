@@ -1,0 +1,88 @@
+# Runs the image built by docker/build.sh (FreePBX already installed).
+#
+# Bridge networking: the container has its own network, and only the ports below are
+# published on the host. fail2ban and iptables inside it only affect the container.
+# Because Asterisk sits behind Docker's NAT, it has to advertise the host's address:
+# set PBX_EXTERNAL_IP (in .env, see .env.example). On every boot the container applies
+# it, the local networks, the RTP range and the ARI settings to FreePBX.
+services:
+  freepbx:
+    image: freepbx17:latest
+    # Both must be unique per host, to run more than one PBX on it (see .env.example).
+    container_name: ${PBX_CONTAINER_NAME:-freepbx}
+    hostname: ${PBX_HOSTNAME:-pbx.example.local}
+    # Host ports, set in .env. A second PBX on the same host needs its own value for
+    # every one of them, and its own RTP range.
+    ports:
+      - "${HTTP_PORT:-80}:80"     # web GUI
+      - "${HTTPS_PORT:-443}:443"  # web GUI (HTTPS)
+      # SIP and UCP listen inside the container on the same port as on the host
+      # (the container sets this on boot): Asterisk writes its port into SIP messages,
+      # and UCP tells browsers which port to connect to.
+      - "${SIP_PORT:-5060}:${SIP_PORT:-5060}/udp"            # SIP
+      - "${UCP_PORT:-8001}:${UCP_PORT:-8001}"                # UCP (user portal) websocket
+      - "${UCP_TLS_PORT:-8003}:${UCP_TLS_PORT:-8003}"        # UCP websocket (TLS)
+      # ARI (Asterisk REST Interface). Published on the host's 127.0.0.1 by default, so
+      # only programs on this host can use it. ARI gives full control of calls: if you
+      # set ARI_PUBLISH_ADDR to a LAN address, restrict it with a firewall, and never
+      # expose it to the internet.
+      - "${ARI_PUBLISH_ADDR:-127.0.0.1}:${ARI_PORT:-8088}:8088"
+      # RTP (call audio): 2 ports per call. Docker publishes ports one by one, so keep
+      # the range small. Must match RTP_START/RTP_END below.
+      - "${RTP_START:-10000}-${RTP_END:-10199}:${RTP_START:-10000}-${RTP_END:-10199}/udp"
+    environment:
+      # The host's IP as phones and trunks reach it (its LAN IP, or its public IP for
+      # phones on the internet). Required: without it calls have no audio.
+      PBX_EXTERNAL_IP: ${PBX_EXTERNAL_IP:?set PBX_EXTERNAL_IP in .env to this host's IP}
+      # Other networks Asterisk should treat as local (comma-separated CIDRs). Asterisk
+      # gives them its container address (172.x), so only list networks that can route
+      # to the container directly. Usually empty: LAN and VPN phones are outside.
+      PBX_LOCAL_NETS: ${PBX_LOCAL_NETS:-}
+      RTP_START: ${RTP_START:-10000}
+      RTP_END: ${RTP_END:-10199}
+      SIP_PORT: ${SIP_PORT:-5060}
+      UCP_PORT: ${UCP_PORT:-8001}
+      UCP_TLS_PORT: ${UCP_TLS_PORT:-8003}
+      # ARI is on by default. Set ARI_USERNAME and ARI_PASSWORD (in .env) to have the
+      # container create that ARI user; ARI_READ_ONLY=yes for a user that cannot
+      # control calls.
+      ARI_ENABLED: ${ARI_ENABLED:-yes}
+      ARI_USERNAME: ${ARI_USERNAME:-}
+      ARI_PASSWORD: ${ARI_PASSWORD:-}
+      ARI_READ_ONLY: ${ARI_READ_ONLY:-no}
+    # systemd runs as PID 1 and needs a writable cgroup tree. On cgroup v2 Docker
+    # only allows that with the host cgroup namespace, which lets the container
+    # see and write the host's cgroup tree.
+    cgroup: host
+    tmpfs:
+      - /run
+      - /run/lock
+    cap_add:
+      - NET_ADMIN   # iptables / fail2ban, inside the container's network only
+    # Resource limits for the whole container (Asterisk, MariaDB, Apache, ...).
+    # memswap_limit equal to mem_limit means no swap on top of the RAM limit. If the
+    # limit is hit, the kernel kills a process inside the container.
+    cpus: ${PBX_CPUS:-2}
+    mem_limit: ${PBX_MEMORY:-4g}
+    memswap_limit: ${PBX_MEMORY:-4g}
+    stop_signal: SIGRTMIN+3
+    stop_grace_period: 60s
+    restart: unless-stopped
+    # Named volumes start as a copy of the image's files, then keep their own data.
+    # Rebuilding the image does not change volumes that already exist.
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - asterisk-etc:/etc/asterisk
+      - asterisk-lib:/var/lib/asterisk
+      - asterisk-spool:/var/spool/asterisk
+      - asterisk-log:/var/log/asterisk
+      - mysql:/var/lib/mysql
+      - www:/var/www/html
+
+volumes:
+  asterisk-etc:
+  asterisk-lib:
+  asterisk-spool:
+  asterisk-log:
+  mysql:
+  www:
